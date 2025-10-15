@@ -25,81 +25,94 @@
       </v-col>
     </v-row>
 
-    <!-- 📊 Gráfico -->
-    <v-row class="mb-5">
-      <v-col cols="12" md="8">
-        <v-card class="pa-4 elevation-2">
-          <h2 class="text-h6 mb-3">Pedidos por Estado</h2>
+    <!-- 📋 Tabla de pedidos responsive -->
+    <v-row>
+      <v-col cols="12">
+        <!-- Desktop / Tablet: tabla normal -->
+        <v-sheet class="elevation-2 d-none d-md-block" style="overflow-x:auto;">
+          <v-data-table
+            :items="filteredPedidos"
+            :headers="headers"
+            item-key="id"
+            dense
+            hide-default-footer
+            class="text-nowrap"
+          >
+            <template #item.estado="{ item }">
+              <v-chip :color="estadoColor(item.estado)" dark>
+                {{ item.estado || 'N/A' }}
+              </v-chip>
+            </template>
 
-          <!-- 🔁 usamos key dinámica para forzar render si cambia -->
-          <v-chart
-            v-if="chartDataReady && !loading"
-            :key="chartKey"
-            class="h-96"
-            :option="chartOptions"
-            autoresize
-          />
+            <template #item.productos="{ item }">
+              <v-list dense class="pa-0 ma-0">
+                <v-list-item
+                  v-for="prod in item.productos"
+                  :key="prod.sku"
+                  class="pa-0"
+                >
+                  <v-list-item-content class="text-white text-caption">
+                    {{ prod.nombre }} ({{ prod.cantidad }} × ${{ Number(prod.precio_unitario).toFixed(2) }})
+                    = ${{ Number(prod.subtotal).toFixed(2) }}
+                  </v-list-item-content>
+                </v-list-item>
+              </v-list>
+            </template>
+          </v-data-table>
+        </v-sheet>
 
-          <v-skeleton-loader
-            v-else
-            type="image"
-            class="h-96"
-          />
-        </v-card>
+        <!-- Mobile: tarjetas verticales -->
+        <v-sheet class="d-block d-md-none">
+          <v-row dense>
+            <v-col cols="12" v-for="pedido in filteredPedidos" :key="pedido.id">
+              <v-card class="pa-3 mb-3 elevation-2">
+                <v-row>
+                  <v-col cols="12"><strong>Pedido:</strong> {{ pedido.id }}</v-col>
+                  <v-col cols="12"><strong>Cliente:</strong> {{ pedido.cliente_id }}</v-col>
+                  <v-col cols="12"><strong>Total:</strong> ${{ Number(pedido.total).toFixed(2) }}</v-col>
+                  <v-col cols="12"><strong>MV Usados:</strong> {{ pedido.mv_coins_usados }}</v-col>
+                  <v-col cols="12"><strong>MV Ganados:</strong> {{ pedido.mv_coins_ganados }}</v-col>
+                  <v-col cols="12">
+                    <strong>Estado:</strong>
+                    <v-chip :color="estadoColor(pedido.estado)" dark>{{ pedido.estado || 'N/A' }}</v-chip>
+                  </v-col>
+                  <v-col cols="12"><strong>Fecha:</strong> {{ pedido.fecha_pedido }}</v-col>
+                  <v-col cols="12"><strong>Dirección:</strong> {{ pedido.CTEDIR_CODIGO_K }}</v-col>
+                  <v-col cols="12"><strong>Entrega:</strong> {{ pedido.CTEDIR_CODIGO_ENT }}</v-col>
+                  <v-col cols="12">
+                    <strong>Productos:</strong>
+                    <v-list dense class="pa-0 ma-0">
+                      <v-list-item
+                        v-for="prod in pedido.productos"
+                        :key="prod.sku"
+                        class="pa-0"
+                      >
+                        <v-list-item-content class="text-white text-caption">
+                          {{ prod.nombre }} ({{ prod.cantidad }} × ${{ Number(prod.precio_unitario).toFixed(2) }})
+                          = ${{ Number(prod.subtotal).toFixed(2) }}
+                        </v-list-item-content>
+                      </v-list-item>
+                    </v-list>
+                  </v-col>
+                </v-row>
+              </v-card>
+            </v-col>
+          </v-row>
+        </v-sheet>
       </v-col>
     </v-row>
-
-    <!-- 📋 Tabla de pedidos -->
-    <v-data-table
-      :items="filteredPedidos"
-      :headers="headers"
-      item-key="id"
-      dense
-      class="elevation-2"
-      hide-default-footer
-    >
-      <template #item.estado="{ item }">
-        <v-chip :color="estadoColor(item.estado)" dark>
-          {{ item.estado || 'N/A' }}
-        </v-chip>
-      </template>
-
-      <template #item.productos="{ item }">
-        <v-list dense class="pa-0 ma-0">
-          <v-list-item
-            v-for="prod in item.productos"
-            :key="prod.sku"
-            class="pa-0"
-          >
-            <v-list-item-content class="text-white text-caption">
-              {{ prod.nombre }} ({{ prod.cantidad }} × ${{ Number(prod.precio_unitario).toFixed(2) }})
-              = ${{ Number(prod.subtotal).toFixed(2) }}
-            </v-list-item-content>
-          </v-list-item>
-        </v-list>
-      </template>
-    </v-data-table>
   </v-container>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
-import { use } from 'echarts/core'
-import VChart from 'vue-echarts'
-import { BarChart } from 'echarts/charts'
-import { TooltipComponent, LegendComponent, TitleComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
+import { ref, computed, onMounted, nextTick } from 'vue'
 
-use([BarChart, TooltipComponent, LegendComponent, TitleComponent, CanvasRenderer])
-
-// 🔹 Refs
 const pedidos = ref([])
 const loading = ref(true)
 const searchCliente = ref('')
 const searchFecha = ref('')
-const chartKey = ref(0) // 👈 fuerza redibujo del gráfico
 
-// 🔹 Cabeceras
+// Cabeceras
 const headers = [
   { text: 'Pedido', value: 'id' },
   { text: 'Cliente', value: 'cliente_id' },
@@ -110,10 +123,9 @@ const headers = [
   { text: 'Fecha', value: 'fecha_pedido' },
   { text: 'Dirección', value: 'CTEDIR_CODIGO_K' },
   { text: 'Entrega', value: 'CTEDIR_CODIGO_ENT' },
-  { text: 'Productos', value: 'productos' },
 ]
 
-// 🔹 Agrupar productos por pedido
+// Agrupar productos por pedido
 const pedidosAgrupados = computed(() => {
   const map = {}
   pedidos.value.forEach(p => {
@@ -129,7 +141,7 @@ const pedidosAgrupados = computed(() => {
   return Object.values(map)
 })
 
-// 🔹 Filtrar pedidos
+// Filtrar pedidos
 const filteredPedidos = computed(() => {
   return pedidosAgrupados.value.filter(p => {
     const matchCliente = searchCliente.value
@@ -142,7 +154,7 @@ const filteredPedidos = computed(() => {
   })
 })
 
-// 🔹 Colores por estado
+// Colores por estado
 const estadoColor = estado => {
   switch (estado) {
     case 'Entregado': return 'success'
@@ -152,134 +164,23 @@ const estadoColor = estado => {
   }
 }
 
-// 🔹 Datos para gráfica
-const chartDataReady = computed(() => pedidosAgrupados.value.length > 0)
-
-const chartOptions = computed(() => {
-  if (!chartDataReady.value) {
-    return {
-      title: { text: 'Cargando datos...', left: 'center' },
-      series: [],
-    }
-  }
-
-  const estadoStats = {}
-  pedidosAgrupados.value.forEach(p => {
-    const estado = p.estado || 'Sin Estado'
-    const total = parseFloat(p.total) || 0
-    if (!estadoStats[estado]) estadoStats[estado] = { total: 0, cantidad: 0 }
-    estadoStats[estado].total += total
-    estadoStats[estado].cantidad += 1
-  })
-
-  const estados = Object.keys(estadoStats)
-  const totales = estados.map(e => estadoStats[e].total)
-  const cantidades = estados.map(e => estadoStats[e].cantidad)
-
-  return {
-    backgroundColor: 'transparent',
-    title: {
-      text: 'Pedidos por Estado',
-      left: 'center',
-      textStyle: { color: '#fff', fontSize: 16 },
-    },
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      formatter: params => {
-        const estado = params[0].axisValue
-        const totalMXN = params[0].value.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
-        const cantidad = params[1]?.value || 0
-        return `
-          <strong>${estado}</strong><br/>
-          Total: ${totalMXN}<br/>
-          Pedidos: ${cantidad}
-        `
-      },
-    },
-    legend: {
-      data: ['Monto Total (MXN)', 'Cantidad de Pedidos'],
-      top: '10%',
-      textStyle: { color: '#ccc' },
-    },
-    xAxis: {
-      type: 'category',
-      data: estados,
-      axisLabel: { color: '#ccc', rotate: 45 },
-    },
-    yAxis: [
-      {
-        type: 'value',
-        name: 'Monto (MXN)',
-        axisLabel: {
-          formatter: value => `$${value.toLocaleString('es-MX')}`,
-          color: '#ccc',
-        },
-      },
-      {
-        type: 'value',
-        name: 'Pedidos',
-        axisLabel: { color: '#ccc' },
-      },
-    ],
-    series: [
-      {
-        name: 'Monto Total (MXN)',
-        type: 'bar',
-        data: totales,
-        yAxisIndex: 0,
-        itemStyle: { color: '#43A047' },
-        label: {
-          show: true,
-          position: 'top',
-          color: '#fff',
-          formatter: val => `$${val.value.toLocaleString('es-MX')}`,
-        },
-      },
-      {
-        name: 'Cantidad de Pedidos',
-        type: 'bar',
-        data: cantidades,
-        yAxisIndex: 1,
-        itemStyle: { color: '#29B6F6' },
-        label: {
-          show: true,
-          position: 'top',
-          color: '#fff',
-        },
-      },
-    ],
-  }
-})
-
-// 🔁 Forzar actualización de gráfica al cambiar datos
-watch(pedidosAgrupados, () => {
-  chartKey.value++
-})
-
-// 📡 Carga de datos
+// Carga de datos
 onMounted(async () => {
+  loading.value = true
   try {
-    loading.value = true
     const data = await $fetch('https://grupomvapp.3utilities.com:5000/api/pedidos', {
       headers: { 'x-api-key': 'mvplay270410' },
     })
     pedidos.value = data
-    console.log('Pedidos cargados:', data.length)
+    await nextTick()
   } catch (err) {
     console.error('Error al cargar pedidos:', err)
   } finally {
     loading.value = false
-    chartKey.value++ // 👈 redibuja la gráfica justo al final
   }
 })
 </script>
 
 <style scoped>
-.text-white {
-  color: #fff !important;
-}
-.h-96 {
-  height: 400px;
-}
+.text-white { color: #fff !important; }
 </style>
